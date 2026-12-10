@@ -1,0 +1,19 @@
+# 비밀 값 (절대 커밋 금지)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 의존성 / 빌드 산출물
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+
+# 기타
+.DS_Store
+*.log

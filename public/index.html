@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>냉장고 레시피</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥬</text></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>🥬 냉장고 레시피</h1>
+      <p>냉장고 사진 한 장으로 재료를 찾아 드려요</p>
+    </div>
+    <nav aria-label="프로필">
+      <label id="profile-picker" hidden>
+        <span class="sr-only">프로필 선택</span>
+        <select id="profile-select"></select>
+      </label>
+      <button type="button" id="create-profile" class="secondary">프로필 만들기</button>
+      <button type="button" id="import-header" class="secondary">백업 가져오기</button>
+      <button type="button" id="open-library" class="secondary">내 레시피</button>
+      <button type="button" id="open-settings" class="secondary" hidden>설정</button>
+    </nav>
+  </header>
+
+  <section id="library" aria-labelledby="library-title" hidden>
+    <h2 id="library-title">내 레시피</h2>
+    <div id="library-filters" class="options">
+      <label class="grow">검색 (요리 이름, 재료)
+        <input type="text" id="search" autocomplete="off">
+      </label>
+      <label>난이도
+        <select id="filter-difficulty">
+          <option value="">전체</option>
+          <option value="easy">쉬움</option>
+          <option value="medium">보통</option>
+          <option value="hard">어려움</option>
+        </select>
+      </label>
+      <label>조리 시간
+        <select id="filter-minutes">
+          <option value="">전체</option>
+          <option value="15">15분 이내</option>
+          <option value="30">30분 이내</option>
+          <option value="long">30분 초과</option>
+        </select>
+      </label>
+    </div>
+    <div id="library-empty">
+      <p class="hint">저장한 레시피가 아직 없어요.</p>
+      <button type="button" id="start" class="primary">냉장고 사진으로 시작하기</button>
+    </div>
+    <p id="library-none" class="hint" hidden>조건에 맞는 레시피가 없어요.</p>
+    <ul id="library-cards" class="cards"></ul>
+  </section>
+
+  <main>
+    <section aria-labelledby="upload-title">
+      <h2 id="upload-title">① 사진 올리기</h2>
+      <button type="button" id="dropzone" class="dropzone">
+        <strong>사진을 여기에 끌어다 놓거나</strong>
+        <span class="button-like">파일 선택</span>
+        <small>JPEG, PNG, WebP · 10MB 이하</small>
+      </button>
+      <input type="file" id="file-input" accept="image/*" hidden>
+      <figure id="preview" hidden>
+        <img id="preview-image" alt="업로드한 냉장고 사진 미리보기">
+      </figure>
+      <div class="actions" id="photo-actions" hidden>
+        <button type="button" id="reselect" class="secondary">다시 선택</button>
+        <button type="button" id="recognize" class="primary">재료 인식</button>
+      </div>
+      <p class="hint">사진은 저장되지 않고, 인식을 위해 AI 서비스(OpenRouter)로 전송됩니다.</p>
+    </section>
+
+    <section aria-labelledby="result-title">
+      <div class="section-head">
+        <h2 id="result-title">② 재료 확인</h2>
+        <button type="button" id="clear" class="link" hidden>전체 지우기</button>
+      </div>
+      <p id="loading" class="loading" role="status" hidden>
+        <span class="spinner" aria-hidden="true"></span>재료를 찾는 중이에요. 최대 1분 정도 걸릴 수 있어요.
+      </p>
+      <p id="message" class="message" role="alert" hidden></p>
+      <p id="empty" class="hint">사진을 인식하거나 아래에 직접 입력해 주세요.</p>
+      <ul id="chips" class="chips"></ul>
+      <form id="add-form" class="add-form">
+        <label for="add-input" class="sr-only">추가할 재료 이름</label>
+        <input type="text" id="add-input" placeholder="재료 추가 (쉼표로 여러 개)" autocomplete="off">
+        <button type="submit" class="secondary">추가</button>
+      </form>
+      <p class="hint">재료 이름을 누르면 수정할 수 있어요.</p>
+    </section>
+
+    <section class="next" aria-labelledby="next-title">
+      <h2 id="next-title">③ 레시피 추천</h2>
+      <div class="options">
+        <label>인원
+          <select id="opt-servings">
+            <option value="1">1인분</option>
+            <option value="2" selected>2인분</option>
+            <option value="3">3인분</option>
+            <option value="4">4인분</option>
+            <option value="5">5인분</option>
+            <option value="6">6인분</option>
+          </select>
+        </label>
+        <label>조리 시간
+          <select id="opt-minutes">
+            <option value="">제한 없음</option>
+            <option value="15">15분 이내</option>
+            <option value="30">30분 이내</option>
+          </select>
+        </label>
+        <label>난이도
+          <select id="opt-difficulty">
+            <option value="">제한 없음</option>
+            <option value="easy">쉬움</option>
+            <option value="medium">보통 이하</option>
+          </select>
+        </label>
+        <label class="grow">제외 재료 (알레르기, 비선호)
+          <input type="text" id="opt-exclude" placeholder="예: 땅콩, 새우" autocomplete="off">
+        </label>
+        <label class="check">
+          <input type="checkbox" id="opt-seasonings" checked>
+          기본 조미료(소금, 후추, 식용유, 간장 등)는 있어요
+        </label>
+      </div>
+
+      <button type="button" id="next" class="primary wide" disabled>이 재료로 레시피 추천받기</button>
+      <p id="recipe-loading" class="loading" role="status" hidden>
+        <span class="spinner" aria-hidden="true"></span>레시피를 만드는 중이에요. 최대 1분 30초 정도 걸릴 수 있어요.
+      </p>
+      <div id="recipe-error" class="error-box" role="alert" hidden>
+        <p id="recipe-error-text" class="message"></p>
+        <button type="button" id="retry" class="secondary">다시 시도</button>
+      </div>
+
+      <div id="results" hidden>
+        <p id="stale" class="notice" hidden>재료나 조건이 바뀌었어요. 다시 추천받으면 반영돼요.</p>
+        <div class="section-head">
+          <h3>추천 레시피</h3>
+          <label>정렬
+            <select id="sort">
+              <option value="missing">부족한 재료 적은 순</option>
+              <option value="minutes">조리 시간 순</option>
+            </select>
+          </label>
+        </div>
+        <ul id="cards" class="cards"></ul>
+        <button type="button" id="more" class="secondary wide">다른 레시피 더 보기</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>AI가 생성한 레시피입니다. 조리 전 재료 상태와 알레르기 성분을 꼭 확인하세요.</footer>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <h2 id="detail-title"></h2>
+    <p id="detail-summary"></p>
+    <p id="detail-meta" class="hint"></p>
+    <h3>재료</h3>
+    <ul id="detail-ingredients" class="detail-ingredients"></ul>
+    <h3>조리 순서</h3>
+    <ol id="detail-steps"></ol>
+    <div id="detail-tips-wrap">
+      <h3>팁</h3>
+      <ul id="detail-tips"></ul>
+    </div>
+    <label id="detail-memo-wrap" class="field" hidden>내 메모 (500자까지)
+      <textarea id="detail-memo" rows="3" maxlength="500"></textarea>
+    </label>
+    <p class="hint">AI가 생성한 레시피입니다. 조리 전 재료 상태와 알레르기 성분을 꼭 확인하세요.</p>
+    <div class="actions">
+      <button type="button" id="edit-ingredients" class="secondary">재료 목록으로 돌아가기</button>
+      <button type="button" id="detail-delete" class="secondary danger">삭제</button>
+      <button type="button" id="detail-save" class="secondary">저장</button>
+      <button type="button" id="close-detail" class="primary">닫기</button>
+    </div>
+  </dialog>
+
+  <dialog id="nickname-dialog" aria-labelledby="nickname-title">
+    <form id="nickname-form">
+      <h2 id="nickname-title">프로필 만들기</h2>
+      <label class="field">닉네임 (1~20자)
+        <input type="text" id="nickname" maxlength="20" required autocomplete="off">
+      </label>
+      <p id="nickname-error" class="message" role="alert"></p>
+      <p class="hint">비밀번호 없이 이 브라우저에만 저장돼요. 사이트 데이터를 지우면 사라지고, 같은 브라우저를 쓰는 사람은 볼 수 있어요.</p>
+      <div class="actions">
+        <button type="button" id="nickname-cancel" class="secondary">취소</button>
+        <button type="submit" class="primary">만들기</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">프로필 설정</h2>
+    <label class="field">닉네임
+      <input type="text" id="set-nickname" maxlength="20" autocomplete="off">
+    </label>
+    <label class="field">기본 인원
+      <select id="set-servings">
+        <option value="1">1인분</option>
+        <option value="2">2인분</option>
+        <option value="3">3인분</option>
+        <option value="4">4인분</option>
+        <option value="5">5인분</option>
+        <option value="6">6인분</option>
+      </select>
+    </label>
+    <label class="field">선호 조리 시간
+      <select id="set-minutes">
+        <option value="">제한 없음</option>
+        <option value="15">15분 이내</option>
+        <option value="30">30분 이내</option>
+      </select>
+    </label>
+    <label class="field">선호 난이도
+      <select id="set-difficulty">
+        <option value="">제한 없음</option>
+        <option value="easy">쉬움</option>
+        <option value="medium">보통 이하</option>
+      </select>
+    </label>
+    <label class="field">알레르기·제외 재료 (쉼표로 구분)
+      <input type="text" id="set-excluded" autocomplete="off">
+    </label>
+    <p class="hint">제외 재료는 글자가 일치하는지만 확인해요. 알레르기 재료는 이름을 하나씩 모두 적어 주세요.</p>
+    <p class="hint">데이터는 이 브라우저에만 있어요. 다른 기기로 옮기거나 잃지 않으려면 내보내기로 백업하세요.</p>
+    <div class="actions">
+      <button type="button" id="export" class="secondary">내보내기</button>
+      <button type="button" id="import" class="secondary">가져오기</button>
+      <button type="button" id="add-profile" class="secondary">새 프로필</button>
+      <button type="button" id="delete-profile" class="secondary danger">프로필 삭제</button>
+      <button type="button" id="close-settings" class="primary">닫기</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="confirm-text">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button value="cancel" class="secondary">취소</button>
+        <button value="ok" id="confirm-ok" class="primary">삭제</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="file" id="import-input" accept="application/json,.json" hidden>
+  <p id="toast" role="status" hidden></p>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
