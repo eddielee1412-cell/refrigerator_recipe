@@ -1,3 +1,4 @@
+import { createCloudStore } from './cloud.js';
 import { openDetail } from './detail.js';
 import { applyOptions, readOptions, renderCards } from './recipes.js';
 import { createStore, MAX_BACKUP_BYTES, StoreError } from './storage.js';
@@ -9,17 +10,23 @@ try {
 } catch {
   // 저장소 접근이 막힌 환경
 }
-const store = createStore(browserStorage);
+const local = createStore(browserStorage); // 이전 버전이 브라우저에 남긴 데이터 이전용
+let store = createCloudStore(null);
+let ready = Promise.resolve();
 let pendingProfile = null; // 닉네임 입력을 기다리는 곳의 resolve
 
+function report(error) {
+  if (!(error instanceof StoreError)) console.error(error);
+  toast(error instanceof StoreError ? error.message : '저장 중 오류가 발생했어요.');
+}
+
 /** 저장소 작업을 실행하고, 실패하면 이유를 알려준다. */
-function attempt(action) {
+async function attempt(action) {
   try {
-    action();
+    await action();
     return true;
   } catch (error) {
-    if (!(error instanceof StoreError)) console.error(error);
-    toast(error instanceof StoreError ? error.message : '저장 중 오류가 발생했어요.');
+    report(error);
     return false;
   }
 }
@@ -40,7 +47,8 @@ function renderHeader() {
   $('open-settings').hidden = !current;
   $('create-profile').hidden = Boolean(current);
   $('import-header').hidden = Boolean(current);
-  if (store.takeDamaged()) toast('손상된 저장 데이터를 발견해 읽을 수 있는 항목만 복구했어요.');
+  $('open-account').hidden = !store.available;
+  $('migrate').hidden = !store.available || local.profiles().length === 0;
 }
 
 /** 현재 프로필이 바뀌었을 때 화면 전체를 맞춘다. */
@@ -51,12 +59,19 @@ function profileChanged({ apply = true } = {}) {
   renderLibrary();
 }
 
+async function reload() {
+  const before = store.current()?.id;
+  await attempt(() => store.load());
+  profileChanged({ apply: store.current()?.id !== before });
+}
+
 /* ---------- 프로필 만들기 ---------- */
 
-function askNickname() {
+async function askNickname() {
+  await ready;
   if (!store.available) {
-    toast('이 브라우저 환경에서는 저장할 수 없어요. 추천 기능은 계속 쓸 수 있어요.');
-    return Promise.resolve(null);
+    toast('저장 기능을 사용할 수 없어요. 추천 기능은 계속 쓸 수 있어요.');
+    return null;
   }
   $('nickname').value = '';
   $('nickname-error').textContent = '';
@@ -64,16 +79,21 @@ function askNickname() {
   return new Promise((resolve) => { pendingProfile = resolve; });
 }
 
-function submitNickname(event) {
+async function submitNickname(event) {
   event.preventDefault();
+  const button = $('nickname-submit');
+  if (button.disabled) return;
   const first = !store.current();
   let profile;
+  button.disabled = true;
   try {
     // 첫 프로필은 지금 화면에 입력한 조건을 그대로 이어받는다.
-    profile = store.createProfile($('nickname').value, first ? readOptions() : {});
+    profile = await store.createProfile($('nickname').value, first ? readOptions() : {});
   } catch (error) {
     $('nickname-error').textContent = error.message;
     return;
+  } finally {
+    button.disabled = false;
   }
   const resolve = pendingProfile;
   pendingProfile = null;
@@ -90,11 +110,12 @@ export const library = {
     return Boolean(profile) && store.isSaved(profile.id, recipe);
   },
   async save(recipe, sourceIngredients) {
+    await ready;
     const profile = store.current() ?? (await askNickname());
     if (!profile) return false;
-    const saved = attempt(() => store.saveRecipe(profile.id, recipe, sourceIngredients));
+    const saved = await attempt(() => store.saveRecipe(profile.id, recipe, sourceIngredients));
     if (saved) {
-      toast(`'${recipe.title}'을(를) 저장했어요. 이 브라우저에만 보관돼요.`);
+      toast(`'${recipe.title}'을(를) 저장했어요.`);
       renderLibrary();
     }
     return saved;
@@ -112,27 +133,33 @@ function fillSettings() {
   $('set-excluded').value = profile.excluded.join(', ');
 }
 
+let settingsQueue = Promise.resolve();
+
 function saveSettings() {
-  const profile = store.current();
-  const ok = attempt(() => store.updateProfile(profile.id, {
+  const { id } = store.current();
+  const patch = {
     nickname: $('set-nickname').value,
     defaultServings: Number($('set-servings').value),
     preferredMaxMinutes: Number($('set-minutes').value) || null,
     preferredDifficulty: $('set-difficulty').value || null,
     excluded: splitList($('set-excluded').value),
-  }));
-  fillSettings();
-  if (ok) {
-    profileChanged();
-    toast('설정을 저장했어요.');
-  }
+  };
+  // 연달아 바꿔도 순서대로 저장한다.
+  settingsQueue = settingsQueue.then(async () => {
+    if (await attempt(() => store.updateProfile(id, patch))) {
+      profileChanged();
+      toast('설정을 저장했어요.');
+    } else {
+      fillSettings();
+    }
+  });
 }
 
 async function removeProfile() {
   const profile = store.current();
   const count = store.recipes(profile.id).length;
   if (!(await confirmDialog(`'${profile.nickname}' 프로필과 저장한 레시피 ${count}개를 삭제할까요?`))) return;
-  if (attempt(() => store.deleteProfile(profile.id))) {
+  if (await attempt(() => store.deleteProfile(profile.id))) {
     $('settings').close();
     profileChanged();
   }
@@ -158,13 +185,14 @@ async function importBackup(file) {
     toast('백업 파일은 2MB 이하만 가져올 수 있어요.');
     return;
   }
+  await ready;
   if (!store.available) {
-    toast('이 브라우저 환경에서는 저장할 수 없어요.');
+    toast('저장 기능을 사용할 수 없어요.');
     return;
   }
   let backup;
   const content = await file.text();
-  if (!attempt(() => { backup = store.parseBackup(content); })) return;
+  if (!(await attempt(() => { backup = store.parseBackup(content); }))) return;
 
   const current = store.current();
   const merge = current && await confirmDialog(
@@ -175,18 +203,77 @@ async function importBackup(file) {
   if (!merge && current && !(await confirmDialog(`새 프로필 '${backup.nickname}'(으)로 추가할까요?`, '새로 추가'))) return;
 
   let message = '';
-  const ok = attempt(() => {
+  const ok = await attempt(async () => {
     if (merge) {
-      const { added, skipped } = store.importMerge(current.id, backup);
+      const { added, skipped } = await store.importMerge(current.id, backup);
       message = `레시피 ${added}개를 합쳤어요. (건너뜀 ${skipped}개)`;
     } else {
-      message = `'${store.importAsNew(backup).nickname}' 프로필을 복원했어요.`;
+      message = `'${(await store.importAsNew(backup)).nickname}' 프로필을 복원했어요.`;
     }
   });
-  if (!ok) return;
   profileChanged();
+  if (!ok) return;
   if ($('settings').open) fillSettings();
   toast(message);
+}
+
+/** 이전 버전에서 브라우저에 저장한 프로필을 서버로 옮긴다. */
+async function migrateLocal() {
+  const button = $('migrate');
+  button.disabled = true;
+  let moved = 0;
+  await attempt(async () => {
+    for (const profile of local.profiles()) {
+      await store.importAsNew(store.parseBackup(local.exportProfile(profile.id)));
+      local.deleteProfile(profile.id); // 옮기기에 성공한 것만 지운다
+      moved += 1;
+    }
+  });
+  button.disabled = false;
+  profileChanged();
+  if (moved) toast(`프로필 ${moved}개를 옮겼어요.`);
+}
+
+/* ---------- 계정 ---------- */
+
+function renderAccount() {
+  const account = store.account();
+  const signedIn = account && !account.anonymous;
+  $('account-status').textContent = signedIn
+    ? `${account.email} 계정으로 로그인했어요. 다른 기기에서도 같은 이메일로 볼 수 있어요.`
+    : account
+      ? '임시 계정이에요. 이메일을 연결하기 전에는 이 브라우저에서만 볼 수 있고, 사이트 데이터를 지우면 다시 찾을 수 없어요.'
+      : '아직 계정이 없어요. 프로필을 만들면 임시 계정이 생겨요.';
+  $('account-email-wrap').hidden = signedIn;
+  $('link-email').hidden = !account || signedIn;
+  $('send-login').hidden = signedIn;
+  $('sign-out').hidden = !signedIn;
+}
+
+async function emailAction(kind) {
+  const input = $('account-email');
+  if (!input.value.trim() || !input.checkValidity()) {
+    toast('이메일 주소를 확인해 주세요.');
+    return;
+  }
+  const email = input.value.trim();
+  if (kind === 'login' && store.profiles().length && !(await confirmDialog(
+    '다른 계정으로 로그인하면 지금 임시 계정의 레시피는 보이지 않게 돼요. 필요하면 먼저 내보내기로 백업하세요.',
+    '로그인 메일 받기',
+  ))) return;
+
+  const ok = await attempt(() => (kind === 'link'
+    ? store.linkEmail(email, location.origin)
+    : store.sendLoginLink(email, location.origin)));
+  if (ok) toast(`${email}(으)로 메일을 보냈어요. 메일의 링크를 눌러 주세요.`);
+}
+
+async function signOut() {
+  if (!(await confirmDialog('로그아웃할까요? 저장한 레시피는 계정에 남아 있어요.', '로그아웃'))) return;
+  if (await attempt(() => store.signOut())) {
+    $('account').close();
+    profileChanged();
+  }
 }
 
 /* ---------- 내 레시피 ---------- */
@@ -216,16 +303,17 @@ function openSaved(profileId, entry) {
   openDetail(entry.recipe, {
     memo: entry.memo,
     onMemo(memo) {
-      const ok = attempt(() => store.updateMemo(profileId, entry.savedId, memo));
-      if (ok) {
-        renderLibrary();
-        toast('메모를 저장했어요.');
-      }
-      return ok;
+      attempt(() => store.updateMemo(profileId, entry.savedId, memo)).then((ok) => {
+        if (ok) {
+          renderLibrary();
+          toast('메모를 저장했어요.');
+        }
+      });
+      return true;
     },
     async onDelete() {
       if (!(await confirmDialog(`'${entry.recipe.title}'을(를) 삭제할까요?`))) return false;
-      const ok = attempt(() => store.deleteRecipe(profileId, entry.savedId));
+      const ok = await attempt(() => store.deleteRecipe(profileId, entry.savedId));
       if (ok) {
         renderLibrary();
         renderCards();
@@ -262,15 +350,33 @@ function renderLibrary() {
       return item;
     }),
   );
-  if (store.takeDamaged()) toast('손상된 저장 데이터를 발견해 읽을 수 있는 항목만 복구했어요.');
 }
 
 /* ---------- 초기화 ---------- */
 
+async function connect() {
+  try {
+    const config = await fetch('/api/config').then((response) => response.json());
+    if (!config.supabaseUrl || !window.supabase) return;
+    const client = window.supabase.createClient(config.supabaseUrl, config.supabaseKey);
+    store = createCloudStore(client, browserStorage);
+    store.onAuthChange(reload);
+    await store.load();
+  } catch (error) {
+    report(error);
+  } finally {
+    renderHeader();
+    if (store.current()) applyOptions(store.current());
+    renderCards();
+    renderLibrary();
+  }
+}
+
 export function initProfile() {
   $('create-profile').addEventListener('click', askNickname);
   $('profile-select').addEventListener('change', (event) => {
-    if (attempt(() => store.setCurrent(event.target.value))) profileChanged();
+    store.setCurrent(event.target.value);
+    profileChanged();
   });
   $('nickname-form').addEventListener('submit', submitNickname);
   $('nickname-cancel').addEventListener('click', () => $('nickname-dialog').close());
@@ -301,6 +407,16 @@ export function initProfile() {
     importBackup(event.target.files[0]);
     event.target.value = '';
   });
+  $('migrate').addEventListener('click', migrateLocal);
+
+  $('open-account').addEventListener('click', () => {
+    renderAccount();
+    $('account').showModal();
+  });
+  $('close-account').addEventListener('click', () => $('account').close());
+  $('link-email').addEventListener('click', () => emailAction('link'));
+  $('send-login').addEventListener('click', () => emailAction('login'));
+  $('sign-out').addEventListener('click', signOut);
 
   $('open-library').addEventListener('click', () => showLibrary($('library').hidden));
   $('start').addEventListener('click', () => {
@@ -311,13 +427,11 @@ export function initProfile() {
   $('filter-difficulty').addEventListener('change', renderLibrary);
   $('filter-minutes').addEventListener('change', renderLibrary);
 
-  // 다른 탭에서 바꾼 내용을 반영한다.
-  window.addEventListener('storage', () => {
-    renderHeader();
-    renderCards();
-    renderLibrary();
+  // 다른 기기나 탭에서 바꾼 내용을 화면으로 돌아올 때 반영한다.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && store.account() && !document.querySelector('dialog[open]')) reload();
   });
 
   renderHeader();
-  if (store.current()) applyOptions(store.current());
+  ready = connect();
 }

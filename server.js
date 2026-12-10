@@ -21,6 +21,19 @@ const app = express();
 app.use(express.static(fileURLToPath(new URL('public', import.meta.url))));
 app.use(express.json({ limit: '5mb' }));
 
+// Supabase 클라이언트 라이브러리는 설치한 패키지에서 직접 제공한다.
+const supabaseBundle = fileURLToPath(
+  new URL('node_modules/@supabase/supabase-js/dist/umd/supabase.js', import.meta.url),
+);
+app.get('/vendor/supabase.js', (req, res) => res.sendFile(supabaseBundle));
+
+// 브라우저에 공개해도 되는 값만 보낸다. publishable 키가 아니면 보내지 않는다.
+app.get('/api/config', (req, res) => {
+  const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: key } = process.env;
+  const ok = Boolean(url && key?.startsWith('sb_publishable_'));
+  res.json({ supabaseUrl: ok ? url : null, supabaseKey: ok ? key : null });
+});
+
 app.post('/api/recognize', async (req, res) => {
   const image = req.body?.image;
   if (typeof image !== 'string' || !IMAGE_PATTERN.test(image)) {

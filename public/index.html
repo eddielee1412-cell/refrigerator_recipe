@@ -22,6 +22,8 @@
       <button type="button" id="import-header" class="secondary">백업 가져오기</button>
       <button type="button" id="open-library" class="secondary">내 레시피</button>
       <button type="button" id="open-settings" class="secondary" hidden>설정</button>
+      <button type="button" id="open-account" class="secondary" hidden>계정</button>
+      <button type="button" id="migrate" class="secondary" hidden>브라우저의 기존 레시피 옮기기</button>
     </nav>
   </header>
 
@@ -189,10 +191,10 @@
         <input type="text" id="nickname" maxlength="20" required autocomplete="off">
       </label>
       <p id="nickname-error" class="message" role="alert"></p>
-      <p class="hint">비밀번호 없이 이 브라우저에만 저장돼요. 사이트 데이터를 지우면 사라지고, 같은 브라우저를 쓰는 사람은 볼 수 있어요.</p>
+      <p class="hint">비밀번호 없이 시작해요. 프로필과 레시피는 서버(Supabase)에 저장돼요. 이메일을 연결하기 전에는 이 브라우저에서만 볼 수 있고, 사이트 데이터를 지우면 다시 찾을 수 없어요.</p>
       <div class="actions">
         <button type="button" id="nickname-cancel" class="secondary">취소</button>
-        <button type="submit" class="primary">만들기</button>
+        <button type="submit" id="nickname-submit" class="primary">만들기</button>
       </div>
     </form>
   </dialog>
@@ -230,13 +232,27 @@
       <input type="text" id="set-excluded" autocomplete="off">
     </label>
     <p class="hint">제외 재료는 글자가 일치하는지만 확인해요. 알레르기 재료는 이름을 하나씩 모두 적어 주세요.</p>
-    <p class="hint">데이터는 이 브라우저에만 있어요. 다른 기기로 옮기거나 잃지 않으려면 내보내기로 백업하세요.</p>
+    <p class="hint">데이터는 서버(Supabase)에 저장돼요. 다른 기기에서 보려면 "계정"에서 이메일을 연결하세요.</p>
     <div class="actions">
       <button type="button" id="export" class="secondary">내보내기</button>
       <button type="button" id="import" class="secondary">가져오기</button>
       <button type="button" id="add-profile" class="secondary">새 프로필</button>
       <button type="button" id="delete-profile" class="secondary danger">프로필 삭제</button>
       <button type="button" id="close-settings" class="primary">닫기</button>
+    </div>
+  </dialog>
+
+  <dialog id="account" aria-labelledby="account-title">
+    <h2 id="account-title">계정</h2>
+    <p id="account-status"></p>
+    <label id="account-email-wrap" class="field">이메일
+      <input type="email" id="account-email" autocomplete="email">
+    </label>
+    <div class="actions">
+      <button type="button" id="link-email" class="secondary">이 계정에 이메일 연결</button>
+      <button type="button" id="send-login" class="secondary">기존 계정 로그인 메일 받기</button>
+      <button type="button" id="sign-out" class="secondary">로그아웃</button>
+      <button type="button" id="close-account" class="primary">닫기</button>
     </div>
   </dialog>
 
@@ -253,6 +269,7 @@
   <input type="file" id="import-input" accept="application/json,.json" hidden>
   <p id="toast" role="status" hidden></p>
 
+  <script src="/vendor/supabase.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

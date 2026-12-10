@@ -3,7 +3,7 @@ export const MAX_PROFILES = 5;
 export const MAX_RECIPES = 100;
 export const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 
-const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 1;
 const PROFILES_KEY = 'fridge.profiles';
 const CURRENT_KEY = 'fridge.currentProfileId';
 const recipesKey = (profileId) => `fridge.recipes.${profileId}`;
@@ -55,7 +55,7 @@ function sanitizeRecipe(raw) {
   return valid ? recipe : null;
 }
 
-function sanitizeEntry(raw) {
+export function sanitizeEntry(raw) {
   const recipe = sanitizeRecipe(raw?.recipe);
   if (!recipe) return null;
   return {
@@ -67,7 +67,7 @@ function sanitizeEntry(raw) {
   };
 }
 
-function sanitizePrefs(raw) {
+export function sanitizePrefs(raw) {
   const servings = Number(raw?.defaultServings);
   return {
     defaultServings: Number.isInteger(servings) && servings >= 1 && servings <= 6 ? servings : 2,
@@ -82,6 +82,23 @@ function sanitizeProfile(raw) {
   const nickname = text(raw?.nickname, 20);
   if (!id || !nickname) return null;
   return { id, nickname, ...sanitizePrefs(raw), createdAt: text(raw.createdAt, 30) };
+}
+
+/** 백업 파일 내용을 검증한다. 하나라도 잘못되면 전체를 거부한다. */
+export function parseBackup(content) {
+  const invalid = new StoreError('백업 파일 형식이 올바르지 않아요.');
+  let data;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    throw invalid;
+  }
+  const nickname = text(data?.profile?.nickname, 20);
+  if (data?.app !== 'fridge-recipe' || data.schemaVersion !== SCHEMA_VERSION) throw invalid;
+  if (!nickname || !Array.isArray(data.recipes) || data.recipes.length > MAX_RECIPES) throw invalid;
+  const entries = data.recipes.map(sanitizeEntry);
+  if (entries.includes(null)) throw invalid;
+  return { nickname, prefs: sanitizePrefs(data.profile), entries };
 }
 
 export function createStore(storage) {
@@ -242,22 +259,7 @@ export function createStore(storage) {
       );
     },
 
-    /** 백업 파일 내용을 검증한다. 하나라도 잘못되면 전체를 거부한다. */
-    parseBackup(content) {
-      const invalid = new StoreError('백업 파일 형식이 올바르지 않아요.');
-      let data;
-      try {
-        data = JSON.parse(content);
-      } catch {
-        throw invalid;
-      }
-      const nickname = text(data?.profile?.nickname, 20);
-      if (data?.app !== 'fridge-recipe' || data.schemaVersion !== SCHEMA_VERSION) throw invalid;
-      if (!nickname || !Array.isArray(data.recipes) || data.recipes.length > MAX_RECIPES) throw invalid;
-      const entries = data.recipes.map(sanitizeEntry);
-      if (entries.includes(null)) throw invalid;
-      return { nickname, prefs: sanitizePrefs(data.profile), entries };
-    },
+    parseBackup,
 
     importAsNew({ nickname, prefs, entries }) {
       const list = profiles();
